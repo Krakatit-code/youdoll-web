@@ -2438,7 +2438,7 @@ async function setVrm(buf) {
   // モデルの切り替えが「成功した時だけ vrmPath の保存を確定する」判断
   // に使う。従来の呼び出し側（起動時・ダイアログ）は戻り値を無視して
   // も問題ない。
-  if (!buf) { say('VRMが未設定です（メニュー→VRMを読み込む）'); return false; }
+  if (!buf) { say('VRMが未設定です（メニュー→モデル→モデルを追加…）'); return false; }
   showLoading();
   const gate = loadGate;   // fix90: この読み込みのゲートを捕まえておく（後発の読み込みに差し替わっていたら触らない）
   const prev118 = snapshotModelState();   // fix118: 差し替え前の状態を退避（初回は null）
@@ -5481,7 +5481,7 @@ refreshFrameMenu129();
 // 移動した（従来はここ「設定・その他」にあった）。この時点で「動画」の
 // 項目はすべて入り終えているため、appendChild で末尾に付く。
 subVideo.appendChild(leafEls['動画プレイヤーを再読み込み']);
-subSettings.appendChild(leafEls['VRMを読み込む']);
+leafEls['VRMを読み込む'].remove();   // モデルの「モデルを追加…」と重複するため、メニューから外す（設定・その他には置かない）
 subSettings.appendChild(leafEls['水浸堂BOOTHを開く']);   // fix126: トレイ収納／終了ペアの上に置く
 subSettings.appendChild(leafEls['タスクトレイに収納']);   // fix124: 終了の上に置く
 subSettings.appendChild(leafEls['終了']);

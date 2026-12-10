@@ -62,11 +62,9 @@
     /* 動画の下端（YouTube 純正の操作帯）は透明膜から外し、直接タップできるようにする */
     #shield { clip-path: inset(0 0 26px 0); }
     /* 小さい画面では縮小されて文字が読めなくなるので、メニュー等は縮小を打ち消して大きめに出す */
-    #menu div { font-size: calc(13px * var(--yd-mui, var(--yd-ui, 1))) !important; padding: calc(6px * var(--yd-mui, var(--yd-ui, 1))) calc(18px * var(--yd-mui, var(--yd-ui, 1))) !important; }
+    #menu div { font-size: calc(13px * var(--yd-ui, 1)) !important; padding: calc(6px * var(--yd-ui, 1)) calc(18px * var(--yd-ui, 1)) !important; }
     #menu, #menu .sub { touch-action: pan-y; }
-    @media (pointer: coarse) { #menu div { padding-top: calc(10px * var(--yd-mui, var(--yd-ui, 1))) !important; padding-bottom: calc(10px * var(--yd-mui, var(--yd-ui, 1))) !important; } }
-    /* 縦に収まるよう縮めたメニュー（下の fitMenuNoClip）は、内スクロール（overflow）を外す。overflow があると、中の 2段目・3段目（position:absolute）が切り取られて見えなくなる */
-    #menu.menu-capped.yd-fit { overflow: visible !important; }
+    @media (pointer: coarse) { #menu div { padding-top: calc(10px * var(--yd-ui, 1)) !important; padding-bottom: calc(10px * var(--yd-ui, 1)) !important; } }
     #urlbox input { font-size: max(16px, calc(14px * var(--yd-ui, 1))) !important; }   /* 16px 未満だと iOS が入力欄にさわった時に画面を拡大する */
     /* ドック（メニュー/全画面ボタン）: 画面の隅に薄く常駐し、触ると濃くなる */
     #yd-dock { position: fixed; z-index: 2147483000; top: calc(env(safe-area-inset-top, 0px) + 8px);
@@ -131,30 +129,205 @@
   if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
   layoutStage();
 
-  // メニューが窓より高い時の対処（iPhone などの小さい画面）。
-  // 小さい画面では上の --yd-ui で文字と行間が拡大され、ルートメニューが窓の高さを超える。すると app.js の fitMenu が
-  // 「内スクロール（overflow-y:auto）」に切り替えるが、overflow があると中の 2段目・3段目（absolute）が切り取られて出なくなる。
-  // そこで、窓の高さに収まるまでメニューだけ文字と行間を縮め（--yd-mui）、内スクロールは使わない。
-  function fitMenuNoClip(m) {
-    if (m.hidden) { m.style.removeProperty('--yd-mui'); m.classList.remove('yd-fit'); return; }   // 閉じたら元に戻す（次に開く時の実寸測定を正しくする）
-    if (!m.classList.contains('menu-capped')) return;
-    const capH = parseFloat(m.style.maxHeight) || 0;
-    if (capH <= 0 || m.scrollHeight <= capH) { m.classList.add('yd-fit'); return; }
-    const root = document.documentElement;
-    let u = parseFloat(m.style.getPropertyValue('--yd-mui')) || parseFloat(getComputedStyle(root).getPropertyValue('--yd-ui')) || 1;
-    const chrome = 10;   // メニュー自体の余白＋枠（拡大縮小に連動しない分）
-    for (let i = 0; i < 4 && m.scrollHeight > capH; i++) {
-      u = Math.max(0.4, u * Math.min(0.97, (capH - chrome) / Math.max(1, m.scrollHeight - chrome)));
-      m.style.setProperty('--yd-mui', u.toFixed(3));
+  /* ------------------------------------------------------------------
+   * iOS 用メニュー
+   *    app.js のメニュー（#menu）は「マウスのホバーで横に開く」作りで、画面が小さい iPhone では
+   *    2段目・3段目が切れたり、タップで開かなかったりする。そこで iOS だけ、#menu は見えなくして
+   *    中身（項目）を読み取り、画面の実寸で出す「奥へ進む式」のメニューに差し替える。
+   *    項目を押した時は、元の項目に click() を渡すだけ（app.js の処理はそのまま動く）。
+   *    ・#menu には一切書き込まない（読むだけ）。書き込むと自分の監視が反応し続けて固まるため。
+   *    ・URL に ?menu=ios を付けると iOS 以外でも使える。?menu=old で iOS でも従来のメニューにする。
+   * ------------------------------------------------------------------ */
+  (function initTouchMenu() {
+    const ua = navigator.userAgent || '';
+    const IOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const mode = Q.get('menu');
+    if (!(mode === 'ios' || (mode !== 'old' && IOS))) return;
+
+    function start() {
+      const src = document.getElementById('menu');
+      if (!src) return;
+      const htmlEl = document.documentElement;
+
+      const st = document.createElement('style');
+      st.id = 'yd-ios-menu-css';
+      st.textContent = `
+        html.yd-iosmenu-on #menu { visibility: hidden !important; pointer-events: none !important; }
+        #yd-ios-menu { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 2147483200;
+          background: rgba(0,0,0,.45); -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+          font-family: "Yu Gothic UI", -apple-system, "Hiragino Sans", sans-serif; }
+        #yd-ios-menu[hidden] { display: none; }
+        #yd-ios-menu .panel { position: absolute; display: flex; flex-direction: column; overflow: hidden;
+          top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+          right: calc(env(safe-area-inset-right, 0px) + 8px);
+          width: min(380px, calc(100% - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+          background: rgba(30,24,22,.97); border: 1px solid #c9a46a; border-radius: 12px;
+          box-shadow: 0 6px 24px rgba(0,0,0,.55); color: #f0e6d8; }
+        #yd-ios-menu .hd { flex: none; display: flex; align-items: center; gap: 4px; padding: 4px;
+          border-bottom: 1px solid rgba(201,164,106,.5); }
+        #yd-ios-menu .ttl { flex: 1; min-width: 0; text-align: center; font-size: 16px; font-weight: 600;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        #yd-ios-menu button { -webkit-appearance: none; appearance: none; background: none; border: 0; margin: 0;
+          color: inherit; font: inherit; cursor: pointer; }
+        #yd-ios-menu .hd button { min-width: 48px; height: 44px; font-size: 17px; border-radius: 8px; }
+        #yd-ios-menu .hd button[hidden] { display: block; visibility: hidden; }
+        #yd-ios-menu .list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain; touch-action: pan-y; }
+        #yd-ios-menu .row { display: flex; align-items: stretch; border-bottom: 1px solid rgba(201,164,106,.16); }
+        #yd-ios-menu .row .main { flex: 1; min-width: 0; min-height: 48px; padding: 8px 16px; font-size: 17px;
+          text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        #yd-ios-menu .row .arr { flex: none; color: #c9a46a; font-size: 20px; }
+        #yd-ios-menu .row .act { flex: none; min-width: 60px; padding: 0 12px; font-size: 15px;
+          border-left: 1px solid rgba(201,164,106,.16); }
+        #yd-ios-menu button:active { background: #5a4030; }
+        #yd-ios-menu .row.off .main { color: #8a7a63; }
+        #yd-ios-menu .info { padding: 8px 16px; font-size: 14px; color: #d9c9b0; border-bottom: 1px solid rgba(201,164,106,.16); }
+        #yd-ios-menu .info.head { color: #f0e6d8; font-size: 15px; }
+        #yd-ios-menu .info.note { color: #ff8a80; }
+        #yd-ios-menu .empty { padding: 16px; color: #8a7a63; font-size: 15px; }
+      `;
+      document.head.appendChild(st);
+
+      // ---- 元の #menu を「読むだけ」 ----
+      const ownText = el => Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('');
+      function entriesOf(container) {
+        const out = [];
+        for (const el of Array.from(container.children)) {
+          if (el.hidden) continue;
+          const cl = el.classList;
+          if (cl.contains('modelfly') || cl.contains('sub')) continue;   // 3段目の情報は出さない（ホバー専用）
+          if (cl.contains('has-sub')) {
+            out.push({ kind: 'sub', el, label: ownText(el).trim(), sub: el.querySelector(':scope > .sub') });
+            continue;
+          }
+          if (cl.contains('menu-info') || cl.contains('menu-info-head') || cl.contains('menu-note')) {
+            out.push({ kind: 'info', el, label: el.textContent, head: cl.contains('menu-info-head'), note: cl.contains('menu-note') });
+            continue;
+          }
+          let label = el.textContent, acts = [];
+          const kids = Array.from(el.children);
+          if (kids.length) {   // ⭐の行など: 本文の span と、右端の ✕（onclick を持つ span）
+            const actKids = kids.filter(k => typeof k.onclick === 'function');
+            acts = actKids.map(k => ({ el: k, label: k.textContent }));
+            label = kids.filter(k => !actKids.includes(k)).map(k => k.textContent).join('') || ownText(el);
+          }
+          out.push({ kind: 'leaf', el, label, acts, disabled: cl.contains('menu-disabled') });
+        }
+        return out;
+      }
+      const sigOf = es => JSON.stringify(es.map(e => [e.kind, e.label, !!e.disabled, (e.acts || []).map(a => a.label)]));
+
+      // ---- 画面 ----
+      let ov = null, listEl = null, ttlEl = null, backEl = null;
+      let stack = [];            // 今いる階層（「動画」など親項目のラベルの並び）
+      let lastSig = null;        // 最後に描いた内容（同じなら描き直さない）
+      let touching = false;
+      let timer = null;
+      let bodyObs = null;
+
+      function build() {
+        ov = document.createElement('div');
+        ov.id = 'yd-ios-menu';
+        ov.hidden = true;
+        ov.innerHTML = '<div class="panel"><div class="hd"><button type="button" class="back">‹ 戻る</button><div class="ttl"></div><button type="button" class="x">✕</button></div><div class="list"></div></div>';
+        listEl = ov.querySelector('.list'); ttlEl = ov.querySelector('.ttl'); backEl = ov.querySelector('.back');
+        backEl.addEventListener('click', () => { stack.pop(); render(false); });
+        ov.querySelector('.x').addEventListener('click', closeMenu);
+        ov.addEventListener('click', e => { if (e.target === ov) closeMenu(); });   // 外側（暗い所）を押したら閉じる
+        // app.js は window の mousedown で「メニュー外を押した」と見てメニューを閉じるため、ここの中の操作は外へ出さない
+        for (const t of ['mousedown', 'mouseup', 'mousemove', 'contextmenu'])
+          ov.addEventListener(t, e => e.stopPropagation());
+        ov.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+        const untouch = () => { touching = false; if (timer === 'wait') { timer = null; schedule(); } };
+        ov.addEventListener('touchend', untouch, { passive: true });
+        ov.addEventListener('touchcancel', untouch, { passive: true });
+        htmlEl.appendChild(ov);
+      }
+      function currentContainer() {
+        let container = src;
+        const keep = [];
+        for (const label of stack) {
+          const hit = entriesOf(container).find(e => e.kind === 'sub' && e.label === label);
+          if (!hit || !hit.sub) break;
+          container = hit.sub; keep.push(label);
+        }
+        stack = keep;   // 項目が消えていたら、そこまで戻る
+        return container;
+      }
+      function rowButton(cls, text, onTap, arrow) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = cls;
+        const s = document.createElement('span'); s.textContent = text; b.appendChild(s);
+        if (arrow) { const a = document.createElement('span'); a.className = 'arr'; a.textContent = '›'; b.appendChild(a); }
+        if (onTap) b.addEventListener('click', onTap);
+        return b;
+      }
+      function render(keepScroll, force) {
+        const es = entriesOf(currentContainer());
+        const sig = stack.join('>') + '|' + sigOf(es);
+        if (!force && sig === lastSig) return;
+        lastSig = sig;
+        const top = keepScroll ? listEl.scrollTop : 0;
+        listEl.replaceChildren();
+        ttlEl.textContent = stack.length ? stack[stack.length - 1] : 'メニュー';
+        backEl.hidden = !stack.length;
+        if (!es.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = '（項目がありません）'; listEl.appendChild(d); }
+        for (const e of es) {
+          if (e.kind === 'info') {
+            const d = document.createElement('div');
+            d.className = 'info' + (e.head ? ' head' : '') + (e.note ? ' note' : '');
+            d.textContent = e.label;
+            listEl.appendChild(d);
+            continue;
+          }
+          const row = document.createElement('div');
+          row.className = 'row' + (e.disabled ? ' off' : '');
+          if (e.kind === 'sub') {
+            row.appendChild(rowButton('main', e.label, () => { stack.push(e.label); render(false); }, true));
+          } else {
+            row.appendChild(rowButton('main', e.label, e.disabled ? null : () => { e.el.click(); }));
+            for (const a of e.acts) row.appendChild(rowButton('act', a.label, () => { a.el.click(); }));
+          }
+          listEl.appendChild(row);
+        }
+        listEl.scrollTop = top;
+      }
+      // メニューの中身が後から変わった時（非同期の一覧読み込み、✕ の確認表示など）だけ、少し待って描き直す
+      function schedule() {
+        if (timer && timer !== 'wait') return;
+        if (touching) { timer = 'wait'; return; }   // 指が触れている間は差し替えない（タップが消えるため）
+        timer = setTimeout(() => { timer = null; if (!ov.hidden) render(true); }, 100);
+      }
+      function openMenu() {
+        if (!ov) build();
+        if (!ov.hidden) return;
+        stack = []; lastSig = null;
+        htmlEl.classList.add('yd-iosmenu-on');
+        ov.hidden = false;
+        render(false, true);
+        if (!bodyObs) {
+          bodyObs = new MutationObserver(schedule);
+          bodyObs.observe(src, { childList: true, subtree: true, characterData: true });   // 属性は見ない（hidden/style/class の変化では描き直さない）
+        }
+      }
+      function closeMenu() {
+        if (!src.hidden) src.hidden = true;   // app.js 側の「閉じた」状態に合わせる
+        hideOverlay();
+      }
+      function hideOverlay() {
+        if (bodyObs) { bodyObs.disconnect(); bodyObs = null; }
+        if (timer && timer !== 'wait') clearTimeout(timer);
+        timer = null; touching = false;
+        htmlEl.classList.remove('yd-iosmenu-on');
+        if (ov) ov.hidden = true;
+      }
+      // 開閉は #menu の hidden 属性だけを見る（このコードは #menu の属性を書き換えない）
+      new MutationObserver(() => { if (src.hidden) hideOverlay(); else openMenu(); })
+        .observe(src, { attributes: true, attributeFilter: ['hidden'] });
+      if (!src.hidden) openMenu();
     }
-    if (m.scrollHeight <= capH) m.classList.add('yd-fit');   // それでも収まらない時だけ、従来の内スクロールを残す
-  }
-  function watchMenuFit() {
-    const m = document.getElementById('menu');
-    if (!m) return;
-    new MutationObserver(() => fitMenuNoClip(m)).observe(m, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
-  }
-  if (document.body) watchMenuFit(); else document.addEventListener('DOMContentLoaded', watchMenuFit);
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  })();
 
   /* ------------------------------------------------------------------
    * 3. 入力座標の変換
@@ -183,7 +356,7 @@
   }
   addEventListener('touchmove', e => {
     const t = e.touches && e.touches[0];
-    if (t && !e.target.closest('#yd-dock')) fireMouse('mousemove', t.clientX, t.clientY);
+    if (t && !e.target.closest('#yd-dock,#yd-ios-menu')) fireMouse('mousemove', t.clientX, t.clientY);
   }, { passive: true });
 
   // ブラウザの拡大を止める。iOS の Safari は viewport の user-scalable=no / maximum-scale=1 を無視して、

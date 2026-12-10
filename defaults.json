@@ -1,0 +1,6 @@
+{
+  "_comment": "初回起動（設定が空の時）だけ使う既定。videos は YouTube の動画ID（11文字）。",
+  "videos": [
+    "jfKfPfyJRdk"
+  ]
+}

@@ -1,0 +1,126 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0c0a0b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script src="yd-shim.js"></script>
+<title>ゆーどーる</title>
+<script type="importmap">
+{ "imports": {
+  "three": "./lib/three-wrap.js",
+  "three/addons/": "./lib/addons/",
+  "@pixiv/three-vrm": "./lib/three-vrm.module.min.js",
+  "@pixiv/three-vrm-animation": "./lib/three-vrm-animation.module.min.js"
+} }
+</script>
+<style>
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; font-family: "Yu Gothic UI", sans-serif; }
+  /* 窓枠: 内側が480x270（YouTube推奨サイズ） */
+  #frame { position: absolute; left: 20px; top: 20px; width: 528px; height: 318px; box-sizing: border-box; padding: 24px;
+           box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+  #frameSvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  /* 窓枠スキン（黒/白）: SVG側はこの変数を参照する */
+  #frame.skin-black, #crest.skin-black { --fr-main:#201c19; --fr-hi:#4a423b; --fr-lo:#090706; --fr-line:#c9a46a; --fr-accent:#5d1220; --fr-accent2:#8e2438; --fr-crest:#171310; }
+  #frame.skin-white, #crest.skin-white { --fr-main:#ece5d8; --fr-hi:#ffffff; --fr-lo:#b3a893; --fr-line:#a68d5c; --fr-accent:#a34a58; --fr-accent2:#c98a94; --fr-crest:#e7dfcf; }
+  #frameImg { position: absolute; pointer-events: none; }
+  #curtain { position: absolute; pointer-events: none; z-index: 1; }
+  #curtain svg { width: 100%; height: 100%; display: block; }
+  #crest { position: absolute; pointer-events: none; z-index: 2; }
+  #crest svg { width: 100%; height: 100%; display: block; }
+  #player { width: 480px; height: 270px; display: block; background: #111; position: relative; }
+  #shield { position: absolute; z-index: 3; background: transparent; }
+  .framebtn { position: absolute; z-index: 4; border-radius: 50%; cursor: pointer; opacity: 0; transition: opacity .18s;
+    background: radial-gradient(circle, rgba(255,236,190,.9) 0%, rgba(255,214,130,.28) 55%, transparent 72%); }
+  .framebtn:hover { opacity: .55; }
+  /* ドール表示領域は窓全体（fix47）。動画の上には clip-path の L 字で重ねない（app.js の applyCanvas） */
+  /* fix79: 読み込み中は opacity で消し、落ち着いてからフェードで出す（項目6） */
+  #doll { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transition: opacity .45s ease; }
+  /* fix54: シンプルモードのコントロールバー（動画の下・プレイヤー矩形の外に置く。位置と寸法は app.js の layout() が決める） */
+  #ctlbar { position: absolute; z-index: 5; display: flex; background: rgba(22,18,16,.88); border-radius: 5px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  #ctlbar button { flex: 1; background: transparent; border: 0; color: #f0e6d8; font-size: 13px; line-height: 1; cursor: pointer; padding: 0; font-family: inherit; }
+  #ctlbar button:hover { background: rgba(255,255,255,.16); }
+  #menu { position: absolute; background: rgba(30,24,22,.96); border: 1px solid #c9a46a; border-radius: 6px; padding: 4px 0; z-index: 10; }
+  /* fix135: ルートメニューが窓より高い場合だけ fitMenu が付ける収まり用の cap（max-height は app.js が窓内に設定）。内スクロールで全項目に届かせる（fix114 の .sub と同じ作法）。通常は付かない */
+  #menu.menu-capped { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c9a46a transparent; }
+  #menu div { padding: 6px 18px; color: #f0e6d8; font-size: 13px; cursor: pointer; }
+  #menu div:hover { background: #5a4030; }
+  /* fix82: グレーアウト項目（用意がないスタイル等）。選べないことを色とカーソルで示し、ホバーでも背景を変えない */
+  #menu div.menu-disabled { color: #8a7a63; cursor: default; }
+  #menu div.menu-disabled:hover { background: transparent; }
+  /* fix109: メニュー内の注記行（情報表示のみ・クリック不可・赤字） */
+  #menu div.menu-note { color: #ff5252; cursor: default; font-size: 12px; padding-top: 0; }
+  #menu div.menu-note:hover { background: transparent; }
+  /* fix119: モデル診断情報の表示行（情報表示のみ・クリック不可） */
+  #menu div.menu-info-head { color: #f0e6d8; cursor: default; font-size: 12px; padding-bottom: 0; }
+  #menu div.menu-info-head:hover { background: transparent; }
+  #menu div.menu-info { color: #d9c9b0; cursor: default; font-size: 12px; padding-top: 2px; padding-bottom: 2px; }
+  #menu div.menu-info:hover { background: transparent; }
+  /* fix66: 二段階メニュー。カテゴリ親（.has-sub）の横にサブメニュー（.sub）を開く */
+  #menu .has-sub { position: relative; }
+  #menu .has-sub::after { content: '▸'; float: right; margin-left: 14px; }
+  /* fix114: 長いサブメニューは openSub が max-height を窓内に capped し、ここで内スクロールする（顔アップ等の低い窓でも全項目に届くように） */
+  #menu .sub { position: absolute; left: 100%; top: -5px; min-width: 200px; background: rgba(30,24,22,.96); border: 1px solid #c9a46a; border-radius: 6px; padding: 4px 0; z-index: 12; box-shadow: 0 4px 14px rgba(0,0,0,.4); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c9a46a transparent; }
+  #menu.subs-left .sub { left: auto; right: 100%; }
+  #menu .sub div { white-space: nowrap; }
+  /* fix125: モデル情報フライアウト（モデルメニューの3段階目）。#menu 直下の共有要素1つで、位置（left/right/top）は app.js がホバーした行に合わせて決める。.sub の中に入れないのは、.sub の overflow（内スクロール）にクリップされるため */
+  #menu .modelfly { position: absolute; min-width: 200px; background: rgba(30,24,22,.96); border: 1px solid #c9a46a; border-radius: 6px; padding: 4px 0; z-index: 13; box-shadow: 0 4px 14px rgba(0,0,0,.4); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #c9a46a transparent; }
+  #menu .modelfly div { white-space: nowrap; }
+  #urlbox { position: absolute; left: 60px; top: 150px; width: 440px; padding: 10px; z-index: 11; background: rgba(30,24,22,.96); border: 1px solid #c9a46a; border-radius: 6px; }
+  #urlbox input { width: 100%; box-sizing: border-box; padding: 6px; }
+  #urlbox small { color: #d9c9b0; display: block; margin-top: 4px; }
+  #toast { position: absolute; left: 20px; top: 342px; color: #f0e6d8; font-size: 12px; text-shadow: 0 0 4px #000; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  /* fix71: クリップボード検知の確認チップ。ドールのそば（画面右下）に出す。プレイヤー矩形には重ねない */
+  #clipchip { position: absolute; right: 10px; bottom: 10px; z-index: 9; display: flex; align-items: center; gap: 8px; max-width: 320px; padding: 6px 8px 6px 6px; background: rgba(30,24,22,.96); border: 1px solid #c9a46a; border-radius: 6px; color: #f0e6d8; font-size: 12px; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+  #clipchip img { width: 64px; height: 36px; object-fit: cover; border-radius: 3px; background: #111; flex: none; }
+  #clipx { padding: 2px 7px; opacity: .7; font-size: 14px; flex: none; }
+  #clipx:hover { opacity: 1; }
+  /* fix105: チップからお気に入りプレイリストへ登録するボタン（プレイリストURLの時だけ出す） */
+  #clipfav { padding: 2px 7px; border: 1px solid #c9a46a; border-radius: 4px; flex: none; white-space: nowrap; }
+  #clipfav:hover { background: rgba(201,164,106,.25); }
+  /* fix75: ポモドーロの視覚タイマー。枠の下（動画の右下端寄せ）に残り時刻と細いバーを出す。位置は app.js の layout() が決める。プレイヤー矩形には重ねない */
+  /* fix79: 実機で「小さく、ビクトリアンでは枠と同化して見えない」との報告を受け、数値を約2倍（11px→22px）にし、バーも太くした。色は app.js の updatePomoVisual が作業=蛍光ピンク／休憩=明るい水色を塗る（項目1） */
+  #pomotimer { position: absolute; z-index: 6; pointer-events: none; color: rgba(232,220,196,.95); font-size: 22px; letter-spacing: .05em; text-align: right; text-shadow: 0 0 6px #000, 0 1px 3px #000; }
+  #pomotrack { height: 8px; background: rgba(240,230,216,.25); border-radius: 4px; margin-top: 5px; overflow: hidden; }
+  #pomofill { height: 100%; width: 0%; background: #ff4fd8; border-radius: 4px; }
+  /* fix79: VRM 読み込み中表示（項目6）。ドール表示領域側に出し、プレイヤー矩形には重ねない（位置は app.js の layout() が決める）。ポインターは透過させる */
+  #loading { position: absolute; z-index: 6; pointer-events: none; color: rgba(240,230,216,.92); font-size: 15px; letter-spacing: .12em; text-align: center; text-shadow: 0 0 6px #000; }
+  /* fix80: シンプルモードではタイマー数値・読み込み中・トーストの文字が透明背景の上に
+     直接乗って背景に溶け込むため、白文字＋黒の縁取り（多方向 text-shadow で再現）にして
+     明暗どちらの背景でも読めるようにする。枠モードは枠の地があるので従来どおり
+     （body.simple は app.js の applyFrameSkin がシンプルモード時だけ付ける）。
+     ポモドーロのバーは下地を暗くして輪郭を持たせる。 */
+  body.simple #pomotimer, body.simple #loading, body.simple #toast {
+    color: #fff;
+    text-shadow:
+      -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
+      -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000, 0 1px 0 #000,
+      0 0 6px rgba(0,0,0,.65);
+  }
+  body.simple #pomotrack { background: rgba(0,0,0,.45); box-shadow: 0 0 0 1px rgba(0,0,0,.55); }
+</style>
+</head>
+<body>
+  <div id="crest" class="skin-black" style="display:none"></div>
+  <div id="frame" class="skin-black"><div id="frameSvg" style="display:none" aria-hidden="true"></div>
+
+<img id="frameImg" hidden><div id="player"></div><div id="shield"></div><div id="btnGem" class="framebtn" title="再生 / 一時停止"></div><div id="btnPrev" class="framebtn" title="前の動画"></div><div id="btnNext" class="framebtn" title="次の動画"></div></div>
+  <div id="curtain" hidden></div>
+  <canvas id="doll"></canvas>
+  <div id="ctlbar" hidden><button id="ctlPrev" type="button" title="前の動画">⏮</button><button id="ctlPlay" type="button" title="再生 / 一時停止">▶</button><button id="ctlNext" type="button" title="次の動画">⏭</button></div>
+  <div id="menu" hidden></div>
+  <div id="clipchip" hidden><img id="clipthumb" alt=""><span id="clipmsg">この動画を読み込む？</span><span id="clipfav" title="お気に入りプレイリストに登録" hidden>⭐登録</span><span id="clipx" title="閉じる">×</span></div>
+  <div id="urlbox" hidden><input id="url" placeholder="YouTubeのURLを貼ってEnter"><small>Escで閉じる</small></div>
+  <div id="pomotimer" hidden><span id="pomotext"></span><div id="pomotrack"><div id="pomofill"></div></div></div>
+  <div id="loading" hidden>読み込み中…</div>
+  <div id="toast"></div>
+  <script type="module" src="app.js"></script>
+<script>if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+</body>
+</html>

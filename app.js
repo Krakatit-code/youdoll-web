@@ -96,7 +96,7 @@ const dollHFor = m => m === 'full' ? fullH : (CFG.dollH[m] || CFG.dollH.upper);
 // cfg.modelScale = 改善リスト5番（モデルごと補正）のための保存フィールドのみで、今回は常に 1.0。
 // effectiveScale = dollScale × modelScale の形だけ先に作っておく（5番の UI は作らない）。
 const DOLL_SCALE_MIN = 0.70, DOLL_SCALE_MAX = 1.50;
-const dollScaleSetting = () => 1.0;   // Web版（Muse 追記 2026-12-10）: ドールサイズ変更は廃止し ×1 固定（保存値・メニュー・Ctrl+ホイールは無効化済み）
+const dollScaleSetting = () => { const v = parseFloat(cfg.dollScale); return Number.isFinite(v) ? Math.min(DOLL_SCALE_MAX, Math.max(DOLL_SCALE_MIN, v)) : 1.0; };
 const modelScaleSetting = () => { const v = parseFloat(cfg.modelScale); return Number.isFinite(v) && v > 0 ? v : 1.0; };
 // 実際に使う倍率: 設定倍率に「倍率適用後のステージ高さ（dollH×倍率）が作業領域を超えない」
 // 上限クランプを掛けたもの。workH 未取得（api.workArea 失敗時）はクランプなし。
@@ -562,7 +562,7 @@ function uiScaleAutoFor(workHeightDip) {
 }
 // uiScaleEffectiveFor: 設定値と作業高さから実効倍率を決める。
 function uiScaleEffectiveFor(setting, workHeightDip) {
-  return 1;   // Web版（Muse 追記 2026-12-10）: 全体の大きさ変更は廃止し ×1 固定
+  return setting === 'auto' ? uiScaleAutoFor(workHeightDip) : setting;
 }
 // [fix108-pure-end]
 
@@ -6112,8 +6112,13 @@ addEventListener('keydown', e => {
   say('▶ ' + fmtSeekTime(target) + ' / ' + fmtSeekTime(dur), 1200);
 });
 addEventListener('contextmenu', e => { e.preventDefault(); if (pick(e.clientX, e.clientY) || nearDoll(e.clientX, e.clientY) || onFrame(e) || frameHitPad(e.clientX, e.clientY, UI_PAD_PX)) showMenu(e.clientX, e.clientY); });   // fix134: 旧モード3の形の間の「全形に戻す」分岐は形の廃止で削除（常に通常のメニュー）。fix135: pick が外れる細部や枠の縁でもメニューが開くよう余白つき判定を加えた
-// fix48 の Ctrl+ホイールでのドールサイズ調整は Web版では廃止（Muse 追記 2026-12-10）。
-// ブラウザのページズームと競合して挙動がおかしくなるため、入口ごと削除した。
+// fix48: Ctrl+ホイールでドールサイズを 0.05 刻みで微調整（上げる=大きく、下げる=小さく）。
+// Ctrl なしのホイールは何もしない。動画（iframe）の上のホイールは親に届かないので対象外。
+addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  setDollScale(dollScaleSetting() + (e.deltaY < 0 ? 0.05 : -0.05));
+}, { passive: false });
 if (api.onCtxMenu) api.onCtxMenu((x, y) => { showMenu(x / uiScale, y / uiScale); });   // iframe上の右クリック（main.jsで横取り）。fix108: main からは物理px で届くので内部座標（CSS px）へ割ってから渡す
 // 隠れている間は再生を止める（家賃原則）。フルスクリーン検知は試作2で対応
 // fix114: 背後（覆い）状態の間、「止める」判断は覆いロジック（モード2の
@@ -6536,40 +6541,3 @@ function ydAutoStart() {
     } catch { /* 無視 */ }
   }, 800);
 }
-
-// ===== ゆーどーる Web 版: 字幕を自動で消す（Muse 追記 2026-12-10） =====
-// 一部の端末では音あり自動再生がブラウザに止められ、ydAutoStart の復旧が
-// ミュート再生に切り替える。YouTube の埋め込みはミュート再生時に字幕を
-// 自動で出すため、その端末でだけ字幕が出続ける。プレイヤー内の字幕ボタンは
-// シールドで押せないので、字幕トラックが選ばれていたら API で外す見張りを置く。
-setInterval(() => {
-  try {
-    if (!player || !ready || !player.getOption || !player.setOption) return;
-    const tr = player.getOption('captions', 'track');
-    if (tr && (tr.languageCode || tr.displayName)) player.setOption('captions', 'track', {});
-  } catch { /* モジュール未準備の間は無視 */ }
-}, 1000);
-
-// ===== ゆーどーる Web 版: 拡大縮小メニューの無効化（Muse 追記 2026-12-10） =====
-// ドールサイズ／全体の大きさは Web 版では廃止（倍率はどちらも ×1 固定に変更済み）。
-// 入口のメニュー項目も隠す。
-try { for (const s of sizeMenuEls) s.el.hidden = true; } catch (e) { console.warn('yd-web: size menu', e); }
-try { for (const u of uiScaleEls) u.el.hidden = true; } catch (e) { console.warn('yd-web: uiScale menu', e); }
-
-// ===== ゆーどーる Web 版: iOS では URL 入力欄を常時表示（Muse 追記 2026-12-10） =====
-// iOS Safari はクリップボードを直接読めないため、貼り付け先の入力欄を常駐させる。
-// 他用途（タイマー・名前入力）で閉じられたら、URL 入力モードに戻して出し直す。
-// 2段入力（枠登録の URL→名前）は同期的に開き直されるので、この見張りと競合しない。
-try {
-  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (isIOS) {
-    const showUrlBox = () => {
-      if (!urlbox.hidden) return;
-      urlboxMode = 'url';
-      urlInput.placeholder = 'YouTubeのURLを貼ってEnter';
-      urlbox.hidden = false;
-    };
-    new MutationObserver(showUrlBox).observe(urlbox, { attributes: true, attributeFilter: ['hidden'] });
-    showUrlBox();
-  }
-} catch (e) { console.warn('yd-web: ios urlbox', e); }

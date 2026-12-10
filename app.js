@@ -96,7 +96,7 @@ const dollHFor = m => m === 'full' ? fullH : (CFG.dollH[m] || CFG.dollH.upper);
 // cfg.modelScale = 改善リスト5番（モデルごと補正）のための保存フィールドのみで、今回は常に 1.0。
 // effectiveScale = dollScale × modelScale の形だけ先に作っておく（5番の UI は作らない）。
 const DOLL_SCALE_MIN = 0.70, DOLL_SCALE_MAX = 1.50;
-const dollScaleSetting = () => { const v = parseFloat(cfg.dollScale); return Number.isFinite(v) ? Math.min(DOLL_SCALE_MAX, Math.max(DOLL_SCALE_MIN, v)) : 1.0; };
+const dollScaleSetting = () => 1.0;   // Web版: ドールサイズは ×1 固定（以前の保存値も無効）
 const modelScaleSetting = () => { const v = parseFloat(cfg.modelScale); return Number.isFinite(v) && v > 0 ? v : 1.0; };
 // 実際に使う倍率: 設定倍率に「倍率適用後のステージ高さ（dollH×倍率）が作業領域を超えない」
 // 上限クランプを掛けたもの。workH 未取得（api.workArea 失敗時）はクランプなし。
@@ -544,6 +544,7 @@ const videoId = s => { const m = s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\
 // uiScaleSettingFor: 保存値を 'auto' | 1 | 1.5 | 2 に正規化する。
 // 数値文字列（'1.5' 等）も受理する。壊れた値は 'auto' に倒す。
 function uiScaleSettingFor(c) {
+  return 1;   // Web版: 全体の大きさは ×1 固定（保存値は無視）
   const v = c ? c.uiScale : undefined;
   if (v === 'auto' || v == null) return 'auto';
   const n = Number(v);
@@ -1175,7 +1176,7 @@ function createPlayer() {
     width: videoW, height: videoH, videoId: cfg.videos[cfg.index] || undefined,
     // fix72: controls は cfg.playerControls で切替（既定 1 = 表示）。playerVars は
     // 生成時にしか効かないため、切替時は setPlayerControls が reloadPlayer() で作り直す。
-    playerVars: { origin: location.origin, controls: playerControlsValue(cfg), disablekb: 1, rel: 0, playsinline: 1 },
+    playerVars: { origin: location.origin, controls: playerControlsValue(cfg), disablekb: 1, rel: 0, playsinline: 1, cc_load_policy: 0 },
     events: {
       onReady: () => {
         plog('player onReady');
@@ -5247,7 +5248,7 @@ refreshFavVideoMenu();
 // --- 表示: サイズ／表示範囲（いずれもサブメニュー内で1クリック切替） ---
 // fix115: 窓枠の2択（viewModeEls）は「設定・その他」へ移した（ユーザー指示
 // 2026-12-09）。組み立ては下の「設定・その他」の節で行う。
-for (const s of sizeMenuEls) subDisplay.appendChild(s.el);
+// Web版: ドールサイズのメニュー4択は出さない（×1 固定）
 const framingEls = [];
 for (const [label, val] of [['全身', 'full'], ['上半身', 'upper'], ['顔アップ', 'face']]) {
   const d = document.createElement('div');
@@ -5289,7 +5290,7 @@ function setDollSide(v) {
   say('ドールの位置: ' + (v === 'left' ? '左' : '右'));
 }
 refreshDollSideMenu();
-for (const u of uiScaleEls) subDisplay.appendChild(u.el);   // fix108: 全体の大きさ（表示範囲の下。fix115 で窓枠が抜けた）
+// Web版: 全体の大きさのメニュー4択は出さない（×1 固定）
 // fix117: 省電力（待機時15fps）の単一 ✓ トグル（cfg.powerSave に保存、
 // 既定は ON）。プレイヤーの操作バー・続きから再生と同じ流儀。
 // fps の選択は loop が毎フレーム cfg を見るので、切替は即座に効く
@@ -6114,11 +6115,7 @@ addEventListener('keydown', e => {
 addEventListener('contextmenu', e => { e.preventDefault(); if (pick(e.clientX, e.clientY) || nearDoll(e.clientX, e.clientY) || onFrame(e) || frameHitPad(e.clientX, e.clientY, UI_PAD_PX)) showMenu(e.clientX, e.clientY); });   // fix134: 旧モード3の形の間の「全形に戻す」分岐は形の廃止で削除（常に通常のメニュー）。fix135: pick が外れる細部や枠の縁でもメニューが開くよう余白つき判定を加えた
 // fix48: Ctrl+ホイールでドールサイズを 0.05 刻みで微調整（上げる=大きく、下げる=小さく）。
 // Ctrl なしのホイールは何もしない。動画（iframe）の上のホイールは親に届かないので対象外。
-addEventListener('wheel', e => {
-  if (!e.ctrlKey) return;
-  e.preventDefault();
-  setDollScale(dollScaleSetting() + (e.deltaY < 0 ? 0.05 : -0.05));
-}, { passive: false });
+// Web版: Ctrl+ホイールでのドールサイズ調整は無し（×1 固定）
 if (api.onCtxMenu) api.onCtxMenu((x, y) => { showMenu(x / uiScale, y / uiScale); });   // iframe上の右クリック（main.jsで横取り）。fix108: main からは物理px で届くので内部座標（CSS px）へ割ってから渡す
 // 隠れている間は再生を止める（家賃原則）。フルスクリーン検知は試作2で対応
 // fix114: 背後（覆い）状態の間、「止める」判断は覆いロジック（モード2の
@@ -6477,6 +6474,7 @@ try { for (const x of frontModeEls) x.el.hidden = true; frontNoteEl.hidden = tru
 // メニュー「動画 → クリップボードのURLを再生」と、右上ドックの 📋 ボタンから呼ぶ。
 // 押した瞬間にクリップボードを読み、YouTube の URL があれば確認チップを挟まず取り込んで再生する。
 async function playClipboardUrl() {
+  if (ydIsIOS()) return ydOpenIosPanel();   // iPhone / iPad は専用パネル（入力欄＋ペースト／再生ボタン）
   if (!navigator.clipboard || !navigator.clipboard.readText) return say('この環境ではクリップボードを読めません', 6000);
   let text = '';
   try { text = await navigator.clipboard.readText(); }
@@ -6540,4 +6538,81 @@ function ydAutoStart() {
       }, 1500);
     } catch { /* 無視 */ }
   }, 800);
+}
+
+// ===== ゆーどーる Web 版: 字幕を常に出さない（build-web.mjs が追記） =====
+// YouTube は無音(ミュート)での自動再生中に字幕を自動で付けることがあり、音を出した後も残る。
+// 字幕トラックが選ばれていたら API で外す。1.5秒ごとの軽い見張り。
+function ydCaptionsOff() {
+  try {
+    if (!ready || !player || !player.getOptions) return;
+    const mods = player.getOptions() || [];
+    for (const m of ['captions', 'cc']) {
+      if (!mods.includes(m)) continue;
+      const tr = player.getOption(m, 'track');
+      if (tr && tr.languageCode) { player.setOption(m, 'track', {}); player.unloadModule(m); }
+    }
+  } catch { /* 無視 */ }
+}
+setInterval(ydCaptionsOff, 1500);
+
+// ===== ゆーどーる Web 版: iPhone / iPad 専用の「URLを貼って再生」パネル（build-web.mjs が追記） =====
+// iOS の Safari は、ページからのクリップボード読み取りに確認の吹き出しが出る／通らないことがあるため、
+// 入力欄＋「ペースト」「再生」ボタンを持つ専用パネルを別に出す。アプリ本体の入力欄（urlbox）は使わないので、
+// ドールの操作判定には影響しない。右上の 📋 ボタンとメニューの「クリップボードのURLを再生」から開く。
+// 確認用: URL の末尾に ?ios を付けると、iOS 以外の端末でもこのパネルが出る。
+function ydIsIOS() {
+  try {
+    if (new URLSearchParams(location.search).has('ios')) return true;
+    const ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  } catch { return false; }
+}
+let ydIosPanel = null;
+function ydOpenIosPanel() {
+  if (ydIosPanel) { ydIosPanel.input.focus(); return; }
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;z-index:2147483000;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 60px);width:min(92vw,460px);box-sizing:border-box;padding:12px;border-radius:14px;border:1px solid #c9a46a;background:rgba(22,18,16,.96);color:#f0e6d8;font:15px "Yu Gothic UI",sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.6);';
+  for (const ev of ['mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'pointerdown', 'pointerup', 'wheel'])
+    box.addEventListener(ev, e => e.stopPropagation());
+  const input = document.createElement('input');
+  input.type = 'text'; input.placeholder = 'YouTubeのURLを貼り付け';
+  input.setAttribute('enterkeyhint', 'go'); input.setAttribute('autocomplete', 'off'); input.setAttribute('autocapitalize', 'none');
+  input.setAttribute('autocorrect', 'off'); input.spellcheck = false;
+  input.style.cssText = 'width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #6b6259;background:#0c0a0b;color:#f0e6d8;font-size:16px;';   // 16px 未満だと iOS が入力時に画面を拡大してしまう
+  const msg = document.createElement('div');
+  msg.style.cssText = 'min-height:18px;margin:6px 2px;font-size:13px;color:#c9a46a;';
+  msg.textContent = '入力欄を長押し →「ペースト」でも貼り付けられます';
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:8px;';
+  const mk = (label, grow) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label;
+    b.style.cssText = 'padding:11px 14px;border-radius:10px;border:1px solid #c9a46a;background:#3a2a20;color:#f0e6d8;font-size:15px;' + (grow ? 'flex:1;' : '');
+    return b;
+  };
+  const bPaste = mk('📋 ペースト', true), bGo = mk('▶ 再生', true), bClose = mk('✕', false);
+  const close = () => { box.remove(); ydIosPanel = null; };
+  const submit = () => {
+    const text = input.value.trim();
+    const info = text && text.length <= 4096 ? parseYouTubeUrl(text) : null;
+    if (!info || !clipInfoUsableFor(info)) { msg.textContent = 'YouTubeのURLが見つかりません'; return; }
+    close(); hideClipChip(); clipMarkLoad(info); addUrl(info.url, 'chip'); say('再生します', 3000);
+  };
+  bPaste.addEventListener('click', async () => {
+    try {
+      const t = navigator.clipboard && navigator.clipboard.readText ? await navigator.clipboard.readText() : '';
+      if (t) { input.value = t; msg.textContent = '「▶ 再生」を押してください'; }
+      else msg.textContent = 'クリップボードが空です。入力欄を長押し →「ペースト」してください';
+    } catch { msg.textContent = '読み取れませんでした。入力欄を長押し →「ペースト」してください'; }
+  });
+  bGo.addEventListener('click', submit);
+  bClose.addEventListener('click', close);
+  for (const ev of ['keydown', 'keyup']) input.addEventListener(ev, e => e.stopPropagation());   // 本体のキー操作（d で診断表示など）に奪われないように
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } else if (e.key === 'Escape') close(); });
+  row.append(bPaste, bGo, bClose);
+  box.append(input, msg, row);
+  document.documentElement.appendChild(box);
+  ydIosPanel = { box, input };
+  input.focus();
 }

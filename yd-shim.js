@@ -162,11 +162,16 @@
   // メニューの親項目: マウスは「hover で開く／クリックで開閉」だが、タップは
   // mouseenter（開く）→ すぐ click（開閉の切替＝閉じる）と続いて、開いたそばから閉じてしまう。
   // タップ直後の click だけ、app.js へ渡さずに捨てる。
+  // iOS の Safari は click に pointerType を付けない（undefined）ため、それだけで「タップ」と判定すると
+  // 捨て損ねて、開いたそばから閉じてしまう。直前に touchstart があったかも「タップ」の判定に使う。
   const enterAt = new WeakMap();
+  let lastTouchAt = -1e9;
+  document.addEventListener('touchstart', () => { lastTouchAt = performance.now(); }, { capture: true, passive: true });
   document.addEventListener('mouseenter', e => { if (e.target && e.target.classList && e.target.classList.contains('has-sub')) enterAt.set(e.target, performance.now()); }, true);
   document.addEventListener('click', e => {
     const t = e.target;
-    if (e.pointerType === 'touch' && t && t.classList && t.classList.contains('has-sub') && performance.now() - (enterAt.get(t) || 0) < 700) e.stopImmediatePropagation();
+    const byTouch = e.pointerType === 'touch' || performance.now() - lastTouchAt < 1500;
+    if (byTouch && t && t.classList && t.classList.contains('has-sub') && performance.now() - (enterAt.get(t) || 0) < 700) e.stopImmediatePropagation();
   }, true);
 
   /* ------------------------------------------------------------------

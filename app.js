@@ -4225,7 +4225,7 @@ function drawZones() {
 
 // ===== メニュー =====
 const items = [
-  ['動画URLを追加', () => { urlboxMode = 'url'; urlInput.placeholder = 'YouTubeのURLを貼ってEnter'; urlbox.hidden = false; urlInput.value = ''; urlInput.focus(); }],
+  ['動画URLを追加', () => { if (ydIsIOS()) { ydOpenIosPanel(); return; } urlboxMode = 'url'; urlInput.placeholder = 'YouTubeのURLを貼ってEnter'; urlbox.hidden = false; urlInput.value = ''; urlInput.focus(); }],
   // fix66: 表示範囲は循環式の1項目をやめ、「表示」サブメニュー内の3択（全身／
   // 上半身／顔アップ、✓付き）でワンクリックで選ぶ形にした。切替ロジックは
   // setFraming() に一本化し、二段階メニューの構築部（二段階メニューの節）で使う。
@@ -5248,7 +5248,7 @@ refreshFavVideoMenu();
 // --- 表示: サイズ／表示範囲（いずれもサブメニュー内で1クリック切替） ---
 // fix115: 窓枠の2択（viewModeEls）は「設定・その他」へ移した（ユーザー指示
 // 2026-12-09）。組み立ては下の「設定・その他」の節で行う。
-// Web版: ドールサイズのメニュー4択は出さない（×1 固定）
+for (const s of sizeMenuEls) s.el.remove();   // Web版: ドールサイズの4択は取り除く（×1 固定。作成時に「終了」の上へ差し込まれているため）
 const framingEls = [];
 for (const [label, val] of [['全身', 'full'], ['上半身', 'upper'], ['顔アップ', 'face']]) {
   const d = document.createElement('div');
@@ -5290,7 +5290,7 @@ function setDollSide(v) {
   say('ドールの位置: ' + (v === 'left' ? '左' : '右'));
 }
 refreshDollSideMenu();
-// Web版: 全体の大きさのメニュー4択は出さない（×1 固定）
+for (const u of uiScaleEls) u.el.remove();   // Web版: 全体の大きさの4択も取り除く（×1 固定）
 // fix117: 省電力（待機時15fps）の単一 ✓ トグル（cfg.powerSave に保存、
 // 既定は ON）。プレイヤーの操作バー・続きから再生と同じ流儀。
 // fps の選択は loop が毎フレーム cfg を見るので、切替は即座に効く

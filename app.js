@@ -6475,12 +6475,13 @@ try { for (const x of frontModeEls) x.el.hidden = true; frontNoteEl.hidden = tru
 // 押した瞬間にクリップボードを読み、YouTube の URL があれば確認チップを挟まず取り込んで再生する。
 async function playClipboardUrl() {
   if (ydIsIOS()) return ydOpenIosPanel();   // iPhone / iPad は専用パネル（入力欄＋ペースト／再生ボタン）
-  if (!navigator.clipboard || !navigator.clipboard.readText) return say('この環境ではクリップボードを読めません', 6000);
+  // 読めない／見つからない時はトーストで終わらせず、貼り付けパネルを開く（読み取った中身も入力欄に出す）
+  if (!navigator.clipboard || !navigator.clipboard.readText) return ydOpenIosPanel('この環境ではクリップボードを直接読めません。ここにURLを貼り付けてください');
   let text = '';
   try { text = await navigator.clipboard.readText(); }
-  catch { return say('クリップボードを読めませんでした（ブラウザの許可が必要です）', 7000); }
+  catch { return ydOpenIosPanel('クリップボードを読めませんでした。ここに貼り付けてください（入力欄を長押し →「ペースト」）'); }
   const info = text && text.length <= 4096 ? parseYouTubeUrl(text) : null;
-  if (!info || !clipInfoUsableFor(info)) return say('クリップボードにYouTubeのURLが見つかりません', 5000);
+  if (!info || !clipInfoUsableFor(info)) return ydOpenIosPanel(text ? '読み取った内容にYouTubeのURLが見つかりません。直して「▶ 再生」を押してください' : 'クリップボードが空でした。ここに貼り付けてください', text);
   hideClipChip();
   clipMarkLoad(info);
   addUrl(info.url, 'chip');
@@ -6569,8 +6570,12 @@ function ydIsIOS() {
   } catch { return false; }
 }
 let ydIosPanel = null;
-function ydOpenIosPanel() {
-  if (ydIosPanel) { ydIosPanel.input.focus(); return; }
+function ydOpenIosPanel(note, prefill) {   // note: 最初に出す案内 / prefill: 入力欄へ最初から入れる文字
+  if (ydIosPanel) {
+    if (note) ydIosPanel.msg.textContent = note;
+    if (prefill) ydIosPanel.input.value = String(prefill).slice(0, 500);
+    ydIosPanel.input.focus(); return;
+  }
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;z-index:2147483000;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 60px);width:min(92vw,460px);box-sizing:border-box;padding:12px;border-radius:14px;border:1px solid #c9a46a;background:rgba(22,18,16,.96);color:#f0e6d8;font:15px "Yu Gothic UI",sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.6);';
   for (const ev of ['mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend', 'contextmenu', 'pointerdown', 'pointerup', 'wheel'])
@@ -6582,7 +6587,7 @@ function ydOpenIosPanel() {
   input.style.cssText = 'width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #6b6259;background:#0c0a0b;color:#f0e6d8;font-size:16px;';   // 16px 未満だと iOS が入力時に画面を拡大してしまう
   const msg = document.createElement('div');
   msg.style.cssText = 'min-height:18px;margin:6px 2px;font-size:13px;color:#c9a46a;';
-  msg.textContent = '入力欄を長押し →「ペースト」でも貼り付けられます';
+  msg.textContent = note || (ydIsIOS() ? '入力欄を長押し →「ペースト」すると、そのまま再生します' : '入力欄を長押し →「ペースト」でも貼り付けられます');
   const row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:8px;';
   const mk = (label, grow) => {
@@ -6607,12 +6612,14 @@ function ydOpenIosPanel() {
     } catch { msg.textContent = '読み取れませんでした。入力欄を長押し →「ペースト」してください'; }
   });
   bGo.addEventListener('click', submit);
+  input.addEventListener('input', e => { if (e.inputType === 'insertFromPaste') setTimeout(submit, 0); });   // 貼り付けた直後に、そのまま再生へ進む（手で打っている途中では動かさない）
   bClose.addEventListener('click', close);
   for (const ev of ['keydown', 'keyup']) input.addEventListener(ev, e => e.stopPropagation());   // 本体のキー操作（d で診断表示など）に奪われないように
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } else if (e.key === 'Escape') close(); });
-  row.append(bPaste, bGo, bClose);
+  row.append(...(ydIsIOS() ? [bGo, bClose] : [bPaste, bGo, bClose]));   // iPhone / iPad はボタンからの読み取りが効かないので「ペースト」ボタンは出さない（長押しペースト）
   box.append(input, msg, row);
   document.documentElement.appendChild(box);
-  ydIosPanel = { box, input };
+  ydIosPanel = { box, input, msg };
+  if (prefill) input.value = String(prefill).slice(0, 500);
   input.focus();
 }

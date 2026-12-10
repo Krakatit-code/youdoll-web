@@ -62,10 +62,12 @@
     /* 動画の下端（YouTube 純正の操作帯）は透明膜から外し、直接タップできるようにする */
     #shield { clip-path: inset(0 0 26px 0); }
     /* 小さい画面では縮小されて文字が読めなくなるので、メニュー等は縮小を打ち消して大きめに出す */
-    #menu div { font-size: calc(13px * var(--yd-ui, 1)) !important; padding: calc(6px * var(--yd-ui, 1)) calc(18px * var(--yd-ui, 1)) !important; }
+    #menu div { font-size: calc(13px * var(--yd-mui, var(--yd-ui, 1))) !important; padding: calc(6px * var(--yd-mui, var(--yd-ui, 1))) calc(18px * var(--yd-mui, var(--yd-ui, 1))) !important; }
     #menu, #menu .sub { touch-action: pan-y; }
-    @media (pointer: coarse) { #menu div { padding-top: calc(10px * var(--yd-ui, 1)) !important; padding-bottom: calc(10px * var(--yd-ui, 1)) !important; } }
-    #urlbox input { font-size: calc(14px * var(--yd-ui, 1)) !important; }
+    @media (pointer: coarse) { #menu div { padding-top: calc(10px * var(--yd-mui, var(--yd-ui, 1))) !important; padding-bottom: calc(10px * var(--yd-mui, var(--yd-ui, 1))) !important; } }
+    /* 縦に収まるよう縮めたメニュー（下の fitMenuNoClip）は、内スクロール（overflow）を外す。overflow があると、中の 2段目・3段目（position:absolute）が切り取られて見えなくなる */
+    #menu.menu-capped.yd-fit { overflow: visible !important; }
+    #urlbox input { font-size: max(16px, calc(14px * var(--yd-ui, 1))) !important; }   /* 16px 未満だと iOS が入力欄にさわった時に画面を拡大する */
     /* ドック（メニュー/全画面ボタン）: 画面の隅に薄く常駐し、触ると濃くなる */
     #yd-dock { position: fixed; z-index: 2147483000; top: calc(env(safe-area-inset-top, 0px) + 8px);
       right: calc(env(safe-area-inset-right, 0px) + 8px); display: flex; gap: 8px; opacity: .26;
@@ -129,6 +131,31 @@
   if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
   layoutStage();
 
+  // メニューが窓より高い時の対処（iPhone などの小さい画面）。
+  // 小さい画面では上の --yd-ui で文字と行間が拡大され、ルートメニューが窓の高さを超える。すると app.js の fitMenu が
+  // 「内スクロール（overflow-y:auto）」に切り替えるが、overflow があると中の 2段目・3段目（absolute）が切り取られて出なくなる。
+  // そこで、窓の高さに収まるまでメニューだけ文字と行間を縮め（--yd-mui）、内スクロールは使わない。
+  function fitMenuNoClip(m) {
+    if (m.hidden) { m.style.removeProperty('--yd-mui'); m.classList.remove('yd-fit'); return; }   // 閉じたら元に戻す（次に開く時の実寸測定を正しくする）
+    if (!m.classList.contains('menu-capped')) return;
+    const capH = parseFloat(m.style.maxHeight) || 0;
+    if (capH <= 0 || m.scrollHeight <= capH) { m.classList.add('yd-fit'); return; }
+    const root = document.documentElement;
+    let u = parseFloat(m.style.getPropertyValue('--yd-mui')) || parseFloat(getComputedStyle(root).getPropertyValue('--yd-ui')) || 1;
+    const chrome = 10;   // メニュー自体の余白＋枠（拡大縮小に連動しない分）
+    for (let i = 0; i < 4 && m.scrollHeight > capH; i++) {
+      u = Math.max(0.4, u * Math.min(0.97, (capH - chrome) / Math.max(1, m.scrollHeight - chrome)));
+      m.style.setProperty('--yd-mui', u.toFixed(3));
+    }
+    if (m.scrollHeight <= capH) m.classList.add('yd-fit');   // それでも収まらない時だけ、従来の内スクロールを残す
+  }
+  function watchMenuFit() {
+    const m = document.getElementById('menu');
+    if (!m) return;
+    new MutationObserver(() => fitMenuNoClip(m)).observe(m, { attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
+  }
+  if (document.body) watchMenuFit(); else document.addEventListener('DOMContentLoaded', watchMenuFit);
+
   /* ------------------------------------------------------------------
    * 3. 入力座標の変換
    *    app.js は「ウィンドウ内の座標 = 内部座標」を前提にしている
@@ -158,6 +185,13 @@
     const t = e.touches && e.touches[0];
     if (t && !e.target.closest('#yd-dock')) fireMouse('mousemove', t.clientX, t.clientY);
   }, { passive: true });
+
+  // ブラウザの拡大を止める。iOS の Safari は viewport の user-scalable=no / maximum-scale=1 を無視して、
+  // ピンチやダブルタップで拡大できてしまう。Safari 独自の gesture イベントと、2本指の touchmove を止める。
+  // （アプリ本体はマウスイベントだけで動くので、2本指の動きは使っていない）
+  for (const t of ['gesturestart', 'gesturechange', 'gestureend'])
+    document.addEventListener(t, e => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', e => { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
   // メニューの親項目: マウスは「hover で開く／クリックで開閉」だが、タップは
   // mouseenter（開く）→ すぐ click（開閉の切替＝閉じる）と続いて、開いたそばから閉じてしまう。
